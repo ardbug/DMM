@@ -55,7 +55,11 @@ class DaqWorker(QThread):
                         else (self._config.rate if self._config else 1.0)
                     ),
                 )
-                deadline = time.monotonic() + max(0.05, period)
+                # 扫描时不要把两次 READ? 之间额外拖慢 50 ms。
+                minimum_period = (
+                    0.001 if self._config and self._config.scan else 0.05
+                )
+                deadline = time.monotonic() + max(minimum_period, period)
                 while time.monotonic() < deadline and self._acquiring:
                     try:
                         kind, payload = self._commands.get(
