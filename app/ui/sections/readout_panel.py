@@ -182,6 +182,9 @@ class ReadoutPanel(QFrame):
         self.tier_label.clicked.connect(self._cycle_tier)
         self.display_updates = 0
 
+    def set_read_active(self, active: bool) -> None:
+        self.display.set_read_active(active)
+
     def set_state(self, state: str, detail: str) -> None:
         self._state = state
         connected = state in {"ready", "reading", "acquiring", "stopping"}

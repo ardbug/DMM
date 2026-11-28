@@ -793,6 +793,7 @@ class MainWindow(QMainWindow):
 
     def _on_read_activity(self, active: bool) -> None:
         self._read_active = active
+        self.readout_panel.set_read_active(active)
         if self._floating_window is not None:
             self._floating_window.set_read_active(active)
 

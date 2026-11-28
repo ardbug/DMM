@@ -327,6 +327,10 @@ class FloatingWindow(QWidget):
         self._timer.setInterval(50)
         self._timer.timeout.connect(self.refresh)
         self._timer.start()
+        self._star_on = True
+        self._star_timer = QTimer(self)
+        self._star_timer.setInterval(500)
+        self._star_timer.timeout.connect(self._toggle_star)
         self.apply_percent(self._percent)
         self.refresh()
 
@@ -396,8 +400,20 @@ class FloatingWindow(QWidget):
 
     def set_read_active(self, active: bool) -> None:
         self._read_active = active
+        if active:
+            self._star_on = True
+            if not self._star_timer.isActive():
+                self._star_timer.start()
+        else:
+            self._star_timer.stop()
         if not self._warmup:
-            self.read_star.setVisible(active)
+            self.read_star.setVisible(active and self._star_on)
+
+    def _toggle_star(self) -> None:
+        if self._read_active:
+            self._star_on = not self._star_on
+            if not self._warmup:
+                self.read_star.setVisible(self._star_on)
 
     def _end_warmup(self) -> None:
         self._warmup = False
@@ -418,7 +434,9 @@ class FloatingWindow(QWidget):
             for label in self.status_labels.values():
                 label.setVisible(True)
             return
-        self.read_star.setVisible(self._read_active)
+        self.read_star.setVisible(
+            self._read_active and self._star_on
+        )
         statuses = self._readout.floating_statuses()
         for text, label in self.status_labels.items():
             label.setVisible(bool(statuses.get(text)))

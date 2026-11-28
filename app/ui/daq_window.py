@@ -382,6 +382,7 @@ class DaqWindow(QMainWindow):
         self.panel.csv_toggle_requested.connect(self._toggle_csv)
         self.panel.open_csv_folder_requested.connect(self._open_csv_folder)
         self._worker.reading_received.connect(self._on_reading)
+        self._worker.read_activity.connect(self.readout.set_read_active)
         self._worker.scan_received.connect(self._on_scan)
         self._worker.scpi_result.connect(self._on_scpi_result)
         self._worker.state_changed.connect(self._on_state)
