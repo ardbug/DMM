@@ -10,6 +10,9 @@ class ScanChannelConfig:
     channel: int
     function: str = "VOLT:DC"
     count: int = 1
+    range_value: float = 0.0
+    ocom: bool = False
+    auto_delay: bool = False
 
 
 @dataclass(frozen=True, slots=True)

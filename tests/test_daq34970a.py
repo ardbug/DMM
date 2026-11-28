@@ -1,4 +1,5 @@
 from app.domain.models import SerialSettings
+from app.instrument.daq_modules import ScanChannelConfig
 from app.instrument.daq34970a import (
     Daq34970A,
     DaqConfig,
@@ -106,7 +107,8 @@ def test_scan_configuration_and_read() -> None:
     device.configure(config)
     assert "CONF:VOLT:DC (@101:103)" in io.writes
     assert "ROUT:SCAN (@101:103)" in io.writes
-    assert "ROUT:CHAN:DELAY 0,(@101:103)" in io.writes
+    assert "ROUT:CHAN:DELAY 0,(@101)" in io.writes
+    assert "ROUT:CHAN:DELAY 0,(@103)" in io.writes
     samples = device.read_scan()
     assert [channel for channel, _ in samples] == [101, 102, 103]
     assert [reading.value for _, reading in samples] == [1.0, 2.0, 3.0]
@@ -121,3 +123,24 @@ def test_current_channel_configuration() -> None:
     )
     assert "CONF:CURR:DC (@121)" in io.writes
     assert "SENS:CURR:DC:NPLC 0.2,(@121)" in io.writes
+
+
+def test_scan_range_ocom_and_auto_delay() -> None:
+    io = FakeIo()
+    device = Daq34970A(io)
+    device.open(SerialSettings(resource="gpib0,9", interface="gpib"))
+    spec = ScanChannelConfig(
+        101, "RES", count=1, range_value=1000.0,
+        ocom=True, auto_delay=True,
+    )
+    device.configure(
+        DaqConfig(
+            scan=True,
+            scan_list="101",
+            function="RES",
+            channels=(spec,),
+        )
+    )
+    assert "SENS:RES:RANG 1000,(@101)" in io.writes
+    assert "SENS:RES:OCOM ON,(@101)" in io.writes
+    assert "ROUT:CHAN:DELAY:AUTO ON,(@101)" in io.writes

@@ -50,6 +50,38 @@ _TEMPS = (
     ("热敏电阻 10k", "THERM:10000"),
 )
 
+_RANGE_CHOICES = {
+    "VOLT:DC": (
+        (0.0, "自动"), (0.1, "100 mV"), (1.0, "1 V"),
+        (10.0, "10 V"), (100.0, "100 V"), (300.0, "300 V"),
+    ),
+    "VOLT:AC": (
+        (0.0, "自动"), (0.1, "100 mV"), (1.0, "1 V"),
+        (10.0, "10 V"), (100.0, "100 V"), (750.0, "750 V"),
+    ),
+    "RES": (
+        (0.0, "自动"), (100.0, "100 Ω"), (1e3, "1 kΩ"),
+        (1e4, "10 kΩ"), (1e5, "100 kΩ"), (1e6, "1 MΩ"),
+        (1e7, "10 MΩ"), (1e8, "100 MΩ"),
+    ),
+    "FRES": (
+        (0.0, "自动"), (100.0, "100 Ω"), (1e3, "1 kΩ"),
+        (1e4, "10 kΩ"), (1e5, "100 kΩ"), (1e6, "1 MΩ"),
+        (1e7, "10 MΩ"), (1e8, "100 MΩ"),
+    ),
+    "CURR:DC": (
+        (0.0, "自动"), (0.01, "10 mA"), (0.1, "100 mA"),
+        (1.0, "1 A"), (3.0, "3 A"),
+    ),
+    "CURR:AC": (
+        (0.0, "自动"), (0.01, "10 mA"), (0.1, "100 mA"),
+        (1.0, "1 A"), (3.0, "3 A"),
+    ),
+    "FREQ": ((0.0, "自动"),),
+    "PER": ((0.0, "自动"),),
+    "TEMP": ((0.0, "自动"),),
+}
+
 
 class DaqConnectionPanel(QFrame):
     open_requested = Signal(object)
@@ -377,7 +409,19 @@ class DaqParamsPanel(QFrame):
         self.post_scan_wait.setRange(0.0, 3600.0)
         self.post_scan_wait.setDecimals(3)
         self.post_scan_wait.setSuffix(" s")
+        self.scan_range = ThemedComboBox(self.scan_config)
+        self.scan_ocom = QCheckBox("OCOM 偏移补偿", self.scan_config)
+        self.scan_ocom.setToolTip("仅 2WΩ / 4WΩ 电阻测量有效")
+        self.scan_auto_delay = QCheckBox(
+            "自动通道延时", self.scan_config
+        )
+        self.scan_auto_delay.setToolTip(
+            "关闭时强制 ROUT:CHAN:DELAY 0，扫描更快"
+        )
         scan_config_form.addRow("功能", self.scan_function)
+        scan_config_form.addRow("量程", self.scan_range)
+        scan_config_form.addRow("", self.scan_ocom)
+        scan_config_form.addRow("", self.scan_auto_delay)
         scan_config_form.addRow("NPLC", self.scan_nplc)
         scan_config_form.addRow("最小每次扫描时长", self.min_scan_seconds)
         scan_config_form.addRow("每通道扫描次数", self.scan_count)
@@ -403,6 +447,13 @@ class DaqParamsPanel(QFrame):
             self._apply_function_to_selection
         )
         self.scan_nplc.currentIndexChanged.connect(self._persist_parameters)
+        self.scan_range.currentIndexChanged.connect(
+            self._apply_range_to_selection
+        )
+        self.scan_ocom.toggled.connect(self._apply_ocom_to_selection)
+        self.scan_auto_delay.toggled.connect(
+            self._apply_delay_to_selection
+        )
         self.min_scan_seconds.valueChanged.connect(self._persist_parameters)
         self.scan_count.valueChanged.connect(
             self._apply_count_to_selection
@@ -470,6 +521,9 @@ class DaqParamsPanel(QFrame):
                     int(item["channel"]),
                     str(item["function"]),
                     max(1, int(item.get("count", 1))),
+                    float(item.get("range_value", 0.0)),
+                    bool(item.get("ocom", False)),
+                    bool(item.get("auto_delay", False)),
                 )
                 self._scan_specs[spec.channel] = spec
             except (KeyError, TypeError, ValueError):
@@ -510,6 +564,9 @@ class DaqParamsPanel(QFrame):
                             "channel": spec.channel,
                             "function": spec.function,
                             "count": spec.count,
+                            "range_value": spec.range_value,
+                            "ocom": spec.ocom,
+                            "auto_delay": spec.auto_delay,
                         }
                         for spec in sorted(
                             self._scan_specs.values(),
@@ -678,11 +735,17 @@ class DaqParamsPanel(QFrame):
             return
         combo = self.scan_table.cellWidget(row, 2)
         spec = self._scan_specs.get(channel, ScanChannelConfig(channel))
-        self._scan_specs[channel] = ScanChannelConfig(
-            channel,
-            str(combo.currentData()),
-            spec.count,
+        function = str(combo.currentData())
+        self._scan_specs[channel] = replace(
+            spec,
+            function=function,
+            range_value=0.0,
+            ocom=False,
         )
+        if channel in self._selected_channels():
+            self._update_range_options(function, 0.0)
+            self.scan_ocom.setChecked(False)
+            self.scan_ocom.setEnabled(function in {"RES", "FRES"})
         self._update_temp_visibility()
         self._persist_parameters()
 
@@ -690,8 +753,8 @@ class DaqParamsPanel(QFrame):
         if self._loading:
             return
         spec = self._scan_specs.get(channel, ScanChannelConfig(channel))
-        self._scan_specs[channel] = ScanChannelConfig(
-            channel, spec.function, max(1, int(value))
+        self._scan_specs[channel] = replace(
+            spec, count=max(1, int(value))
         )
         self._persist_parameters()
 
@@ -733,6 +796,10 @@ class DaqParamsPanel(QFrame):
         if idx >= 0:
             self.scan_function.setCurrentIndex(idx)
         self.scan_count.setValue(max(1, spec.count))
+        self._update_range_options(spec.function, spec.range_value)
+        self.scan_ocom.setChecked(spec.ocom)
+        self.scan_ocom.setEnabled(spec.function in {"RES", "FRES"})
+        self.scan_auto_delay.setChecked(spec.auto_delay)
         self._loading = False
 
     def _apply_function_to_selection(self) -> None:
@@ -741,8 +808,11 @@ class DaqParamsPanel(QFrame):
         function = str(self.scan_function.currentData())
         for channel in self._selected_channels():
             spec = self._scan_specs.get(channel, ScanChannelConfig(channel))
-            self._scan_specs[channel] = ScanChannelConfig(
-                channel, function, spec.count
+            self._scan_specs[channel] = replace(
+                spec,
+                function=function,
+                range_value=0.0,
+                ocom=False,
             )
             row = self._row_for_channel(channel)
             if row is None:
@@ -754,6 +824,9 @@ class DaqParamsPanel(QFrame):
                 if index >= 0:
                     combo.setCurrentIndex(index)
                 combo.blockSignals(False)
+        self._update_range_options(function, 0.0)
+        self.scan_ocom.setChecked(False)
+        self.scan_ocom.setEnabled(function in {"RES", "FRES"})
         self._update_temp_visibility()
         self._persist_parameters()
 
@@ -763,9 +836,7 @@ class DaqParamsPanel(QFrame):
         count = max(1, int(self.scan_count.value()))
         for channel in self._selected_channels():
             spec = self._scan_specs.get(channel, ScanChannelConfig(channel))
-            self._scan_specs[channel] = ScanChannelConfig(
-                channel, spec.function, count
-            )
+            self._scan_specs[channel] = replace(spec, count=count)
             row = self._row_for_channel(channel)
             if row is None:
                 continue
@@ -774,6 +845,50 @@ class DaqParamsPanel(QFrame):
                 spin.blockSignals(True)
                 spin.setValue(count)
                 spin.blockSignals(False)
+        self._persist_parameters()
+
+    def _update_range_options(
+        self, function: str, selected: float = 0.0
+    ) -> None:
+        self.scan_range.blockSignals(True)
+        self.scan_range.clear()
+        for value, label in _RANGE_CHOICES.get(
+            function, ((0.0, "自动"),)
+        ):
+            self.scan_range.addItem(label, value)
+        index = self.scan_range.findData(selected)
+        self.scan_range.setCurrentIndex(index if index >= 0 else 0)
+        self.scan_range.blockSignals(False)
+
+    def _apply_range_to_selection(self) -> None:
+        if self._loading:
+            return
+        value = float(self.scan_range.currentData() or 0.0)
+        for channel in self._selected_channels():
+            spec = self._scan_specs.get(channel, ScanChannelConfig(channel))
+            self._scan_specs[channel] = replace(
+                spec, range_value=value
+            )
+        self._persist_parameters()
+
+    def _apply_ocom_to_selection(self) -> None:
+        if self._loading:
+            return
+        value = self.scan_ocom.isChecked()
+        for channel in self._selected_channels():
+            spec = self._scan_specs.get(channel, ScanChannelConfig(channel))
+            self._scan_specs[channel] = replace(spec, ocom=value)
+        self._persist_parameters()
+
+    def _apply_delay_to_selection(self) -> None:
+        if self._loading:
+            return
+        value = self.scan_auto_delay.isChecked()
+        for channel in self._selected_channels():
+            spec = self._scan_specs.get(channel, ScanChannelConfig(channel))
+            self._scan_specs[channel] = replace(
+                spec, auto_delay=value
+            )
         self._persist_parameters()
 
     def _set_all_scan(self, checked: bool) -> None:
