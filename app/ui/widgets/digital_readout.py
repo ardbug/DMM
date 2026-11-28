@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 
-from PySide6.QtCore import QRect, QSize, Qt
+from PySide6.QtCore import QRect, QSize, Qt, QTimer
 from PySide6.QtGui import QFont, QFontMetrics, QPainter, QPalette
 from PySide6.QtWidgets import QWidget
 
@@ -21,6 +21,11 @@ class DigitalReadout(QWidget):
         self._value_font = QFont("Consolas", 64, QFont.Weight.DemiBold)
         self._unit_font = QFont("Consolas", 44, QFont.Weight.Medium)
         self._read_active = False
+        self._star_visible = False
+        self._star_hidden_at = 0.0
+        self._star_timer = QTimer(self)
+        self._star_timer.setSingleShot(True)
+        self._star_timer.timeout.connect(self._show_star)
         self.last_paint_ms = 0.0
         self.setMinimumHeight(110)
         self.setSizePolicy(
@@ -49,8 +54,25 @@ class DigitalReadout(QWidget):
 
     def set_read_active(self, active: bool) -> None:
         active = bool(active)
-        if active != self._read_active:
-            self._read_active = active
+        self._read_active = active
+        if not active:
+            self._star_hidden_at = time.monotonic()
+            self._star_timer.stop()
+            if self._star_visible:
+                self._star_visible = False
+                self.update()
+            return
+        if self._star_visible:
+            return
+        elapsed = time.monotonic() - self._star_hidden_at
+        if self._star_hidden_at == 0.0 or elapsed >= 0.1:
+            self._show_star()
+        else:
+            self._star_timer.start(int((0.1 - elapsed) * 1000) + 1)
+
+    def _show_star(self) -> None:
+        if self._read_active and not self._star_visible:
+            self._star_visible = True
             self.update()
 
     def set_value(self, text: str, unit: str) -> None:
@@ -97,7 +119,7 @@ class DigitalReadout(QWidget):
             Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
             self._text,
         )
-        if self._read_active:
+        if self._star_visible:
             star_font = QFont(
                 "Consolas", max(14, int(self.height() * 0.16)),
                 QFont.Weight.Bold

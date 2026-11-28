@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import time
 
 from PySide6.QtCore import QPoint, QPointF, QRect, Qt, QTimer, Signal
 from PySide6.QtGui import (
@@ -327,6 +328,11 @@ class FloatingWindow(QWidget):
         self._timer.setInterval(50)
         self._timer.timeout.connect(self.refresh)
         self._timer.start()
+        self._star_visible = False
+        self._star_hidden_at = 0.0
+        self._star_timer = QTimer(self)
+        self._star_timer.setSingleShot(True)
+        self._star_timer.timeout.connect(self._show_star)
         self.apply_percent(self._percent)
         self.refresh()
 
@@ -396,8 +402,27 @@ class FloatingWindow(QWidget):
 
     def set_read_active(self, active: bool) -> None:
         self._read_active = bool(active)
-        if not self._warmup:
-            self.read_star.setVisible(self._read_active)
+        if not self._read_active:
+            self._star_hidden_at = time.monotonic()
+            self._star_timer.stop()
+            self._star_visible = False
+            self.read_star.setVisible(False)
+            return
+        self._request_star_show()
+
+    def _request_star_show(self) -> None:
+        if self._warmup or not self._read_active or self._star_visible:
+            return
+        elapsed = time.monotonic() - self._star_hidden_at
+        if self._star_hidden_at == 0.0 or elapsed >= 0.1:
+            self._show_star()
+        else:
+            self._star_timer.start(int((0.1 - elapsed) * 1000) + 1)
+
+    def _show_star(self) -> None:
+        if self._read_active and not self._warmup:
+            self._star_visible = True
+            self.read_star.setVisible(True)
 
     def _end_warmup(self) -> None:
         self._warmup = False
@@ -418,7 +443,7 @@ class FloatingWindow(QWidget):
             for label in self.status_labels.values():
                 label.setVisible(True)
             return
-        self.read_star.setVisible(self._read_active)
+        self._request_star_show()
         statuses = self._readout.floating_statuses()
         for text, label in self.status_labels.items():
             label.setVisible(bool(statuses.get(text)))
