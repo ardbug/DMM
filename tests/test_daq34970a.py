@@ -106,6 +106,7 @@ def test_scan_configuration_and_read() -> None:
     device.configure(config)
     assert "CONF:VOLT:DC (@101:103)" in io.writes
     assert "ROUT:SCAN (@101:103)" in io.writes
+    assert "ROUT:CHAN:DELAY 0,(@101:103)" in io.writes
     samples = device.read_scan()
     assert [channel for channel, _ in samples] == [101, 102, 103]
     assert [reading.value for _, reading in samples] == [1.0, 2.0, 3.0]

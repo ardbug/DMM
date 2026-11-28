@@ -281,6 +281,9 @@ class Daq34970A:
                 scan_functions[channel] = info
         channel_spec = _format_channels(channels)
         self._io.write_line(f"ROUT:SCAN (@{channel_spec})")
+        # 默认自动通道延时在 2WΩ 高阻/开路时会达到 200 ms，单通道也会
+        # 被拖到约 3 Hz。显式设为 0，避免把仪器延时误认为软件节流。
+        self._io.write_line(f"ROUT:CHAN:DELAY 0,(@{channel_spec})")
         self._scan_spec = channel_spec
         self._scan_functions = scan_functions
         info = next(iter(scan_functions.values()), _FUNCTIONS["VOLT:DC"])
