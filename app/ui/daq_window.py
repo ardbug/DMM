@@ -690,7 +690,7 @@ class DaqWindow(QMainWindow):
 
     def _start(self, config: DaqConfig) -> None:
         if config.scan and not config.channels:
-            self._on_error("扫描", "请至少勾选一个扫描通道")
+            self._stop_no_channels()
             return
         self._last_config = config
         self._sync_readout_digits(config.nplc)
@@ -708,6 +708,9 @@ class DaqWindow(QMainWindow):
         self.readout.set_daq_channels(self.params.selected_channel_count())
         self._select_trend_page(config)
         channels = self._config_channels(config)
+        if not channels:
+            self._stop_no_channels()
+            return
         if channels and channels != self._active_channels:
             # 切换通道或扫描模式时，旧曲线不能继续留在图上。
             self._active_channels = channels
@@ -727,10 +730,19 @@ class DaqWindow(QMainWindow):
         if self._state == "acquiring":
             self._config_timer.start()
 
+    def _stop_no_channels(self) -> None:
+        self._config_timer.stop()
+        if self._state == "acquiring":
+            self._worker.submit("stop")
+        self.statusBar().showMessage("没有启用的扫描通道，已停止扫描", 5000)
+
     def _apply_live_config(self) -> None:
         if self._state != "acquiring":
             return
         config = self.params.config()
+        if not config.channels:
+            self._stop_no_channels()
+            return
         self._last_config = config
         self._sync_readout_digits(config.nplc)
         self.readout.set_daq_channels(self.params.selected_channel_count())

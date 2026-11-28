@@ -138,6 +138,10 @@ class DaqWorker(QThread):
             self._config = payload
             if self._device is None:
                 raise RuntimeError("34970A 未打开")
+            if self._config.scan and not self._config.channels:
+                self._acquiring = False
+                self._set_state("ready", "没有启用的扫描通道")
+                return
             old_config = self._last_hardware_config
             incremental = (
                 old_config is not None
