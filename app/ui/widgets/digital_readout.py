@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 
-from PySide6.QtCore import QRect, QSize, Qt, QTimer
+from PySide6.QtCore import QRect, QSize, Qt
 from PySide6.QtGui import QFont, QFontMetrics, QPainter, QPalette
 from PySide6.QtWidgets import QWidget
 
@@ -21,10 +21,6 @@ class DigitalReadout(QWidget):
         self._value_font = QFont("Consolas", 64, QFont.Weight.DemiBold)
         self._unit_font = QFont("Consolas", 44, QFont.Weight.Medium)
         self._read_active = False
-        self._star_on = True
-        self._star_timer = QTimer(self)
-        self._star_timer.setInterval(500)
-        self._star_timer.timeout.connect(self._toggle_star)
         self.last_paint_ms = 0.0
         self.setMinimumHeight(110)
         self.setSizePolicy(
@@ -52,18 +48,9 @@ class DigitalReadout(QWidget):
         return len(text.split(".", 1)[1].rstrip())
 
     def set_read_active(self, active: bool) -> None:
-        self._read_active = bool(active)
-        if active:
-            self._star_on = True
-            if not self._star_timer.isActive():
-                self._star_timer.start()
-        else:
-            self._star_timer.stop()
-        self.update()
-
-    def _toggle_star(self) -> None:
-        if self._read_active:
-            self._star_on = not self._star_on
+        active = bool(active)
+        if active != self._read_active:
+            self._read_active = active
             self.update()
 
     def set_value(self, text: str, unit: str) -> None:
@@ -110,7 +97,7 @@ class DigitalReadout(QWidget):
             Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
             self._text,
         )
-        if self._read_active and self._star_on:
+        if self._read_active:
             star_font = QFont(
                 "Consolas", max(14, int(self.height() * 0.16)),
                 QFont.Weight.Bold
