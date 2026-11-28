@@ -631,19 +631,42 @@ class DaqWindow(QMainWindow):
         path, _ = QFileDialog.getSaveFileName(
             self,
             "另存趋势数据",
-            str(self._config.csv_directory() / "34970A_single_trend.csv"),
+            str(self._config.csv_directory() / "34970A_trend.csv"),
             "CSV 文件 (*.csv)",
         )
         if not path:
             return
         try:
-            with open(path, "w", newline="", encoding="utf-8-sig") as handle:
-                writer = csv.writer(handle)
-                writer.writerow(["timestamp_ns", "value", "ovld"])
-                for value, timestamp_ns, ovld in self._single_ring.iter_ordered():
-                    writer.writerow([timestamp_ns, f"{value:.15g}", int(ovld)])
+            self._write_trend_csv(path)
         except Exception as exc:
             self._on_error("保存趋势失败", str(exc))
+
+    def _write_trend_csv(self, path: str) -> None:
+        scan = self._last_config is not None and self._last_config.scan
+        with open(path, "w", newline="", encoding="utf-8-sig") as handle:
+            writer = csv.writer(handle)
+            if scan and self._channel_rings:
+                writer.writerow(
+                    ["channel", "timestamp_ns", "value", "ovld"]
+                )
+                for channel in sorted(self._channel_rings):
+                    for value, timestamp_ns, ovld in self._channel_rings[
+                        channel
+                    ].iter_ordered():
+                        writer.writerow(
+                            [
+                                channel,
+                                timestamp_ns,
+                                f"{value:.15g}",
+                                int(ovld),
+                            ]
+                        )
+            else:
+                writer.writerow(["timestamp_ns", "value", "ovld"])
+                for value, timestamp_ns, ovld in self._single_ring.iter_ordered():
+                    writer.writerow(
+                        [timestamp_ns, f"{value:.15g}", int(ovld)]
+                    )
 
     def _record_single_trend(self) -> None:
         latest = self.readout._last_reading

@@ -48,6 +48,25 @@ def test_daq_window_builds_with_gpib_default(tmp_path) -> None:
     assert window.params.channel.minimum() == 101
     assert window.params.channel.maximum() == 122
     assert window.params.scan_table.rowCount() == 22
+    window._last_config = window.params.config()
+    window._on_scan([
+        (
+            101,
+            Reading(
+                7.0273,
+                "V",
+                "DCV",
+                False,
+                "0",
+                time.time_ns(),
+            ),
+        )
+    ])
+    csv_path = tmp_path / "trend.csv"
+    window._write_trend_csv(str(csv_path))
+    csv_text = csv_path.read_text(encoding="utf-8-sig")
+    assert "channel" in csv_text
+    assert "101" in csv_text
     window.single_trend.set_record_view(True)
     assert window.single_trend.record_view_active is True
     window.single_trend.set_record_view(False)
