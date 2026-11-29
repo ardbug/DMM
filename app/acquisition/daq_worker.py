@@ -37,6 +37,8 @@ class DaqWorker(QThread):
         self._opening = False
         self._cancel_open = False
         self._read_timeout_ms = 15000
+        self._scan_sent: dict[int, int] = {}
+        self._scan_pre_done = False
 
     def submit(self, kind: str, payload=None) -> None:
         if kind == "close" and self._opening:
@@ -127,6 +129,8 @@ class DaqWorker(QThread):
                 return
             self._device = device
             self._config = None
+            self._scan_sent = {}
+            self._scan_pre_done = False
             self.identity_ready.emit(device.identity)
             self.slots_detected.emit(device.read_slots())
             self._set_state("ready", "34970A 已连接")
@@ -135,10 +139,13 @@ class DaqWorker(QThread):
             device, self._device = self._device, None
             self._config = None
             self._last_hardware_config = None
+            self._scan_sent = {}
+            self._scan_pre_done = False
             if device is not None:
                 device.close()
             self._set_state("disconnected", "34970A 已关闭")
         elif kind == "start":
+            first_start = not self._acquiring
             self._config = payload
             if self._device is None:
                 raise RuntimeError("34970A 未打开")
@@ -161,6 +168,9 @@ class DaqWorker(QThread):
                 self._last_hardware_config = self._config
             if self._device.status is not None:
                 self.status_updated.emit(self._device.status)
+            if first_start:
+                self._scan_sent = {}
+                self._scan_pre_done = False
             self._acquiring = True
             self._set_state("acquiring", "34970A 连续读取中")
         elif kind == "stop":
@@ -203,6 +213,8 @@ class DaqWorker(QThread):
             device, self._device = self._device, None
             self._config = None
             self._last_hardware_config = None
+            self._scan_sent = {}
+            self._scan_pre_done = False
             if device is not None:
                 device.close()
             self._set_state("disconnected", "34970A 已关闭")
@@ -236,6 +248,10 @@ class DaqWorker(QThread):
             ),
         )
 
+    def _finish_scan_counts(self) -> None:
+        self._acquiring = False
+        self._set_state("ready", "扫描次数已完成")
+
     def _read_once(self) -> None:
         assert self._device is not None
         self.read_activity.emit(True)
@@ -255,34 +271,45 @@ class DaqWorker(QThread):
                     spec.channel: max(1, int(spec.count))
                     for spec in specs
                 }
-                sent = {channel: 0 for channel in targets}
+                for channel in targets:
+                    self._scan_sent.setdefault(channel, 0)
+                pending = {
+                    channel
+                    for channel, target in targets.items()
+                    if self._scan_sent.get(channel, 0) < target
+                }
+                if not pending:
+                    self._finish_scan_counts()
+                    return
+                if not self._scan_pre_done:
+                    self._wait_seconds(self._config.pre_scan_wait)
+                    self._scan_pre_done = True
                 started = time.monotonic()
-                self._wait_seconds(self._config.pre_scan_wait)
-                for _ in range(max(targets.values(), default=1)):
-                    if not self._acquiring:
-                        break
-                    samples = self._device.read_scan(self._read_timeout_ms)
-                    remaining = [
-                        (channel, reading)
-                        for channel, reading in samples
-                        if sent.get(channel, 0) < targets.get(channel, 1)
-                    ]
-                    for channel, _reading in remaining:
-                        sent[channel] = sent.get(channel, 0) + 1
-                    if remaining:
-                        self.scan_received.emit(remaining)
-                        self.reading_received.emit(remaining[-1][1])
-                    if all(
-                        sent.get(channel, 0) >= target
-                        for channel, target in targets.items()
-                    ):
-                        break
-                    self._wait_seconds(self._config.post_scan_wait)
+                samples = self._device.read_scan(self._read_timeout_ms)
+                remaining = [
+                    (channel, reading)
+                    for channel, reading in samples
+                    if self._scan_sent.get(channel, 0)
+                    < targets.get(channel, 1)
+                ]
+                for channel, _reading in remaining:
+                    self._scan_sent[channel] = (
+                        self._scan_sent.get(channel, 0) + 1
+                    )
+                if remaining:
+                    self.scan_received.emit(remaining)
+                    self.reading_received.emit(remaining[-1][1])
+                self._wait_seconds(self._config.post_scan_wait)
                 elapsed = time.monotonic() - started
                 if self._config.min_scan_seconds > elapsed:
                     self._wait_seconds(
                         self._config.min_scan_seconds - elapsed
                     )
+                if all(
+                    self._scan_sent.get(channel, 0) >= target
+                    for channel, target in targets.items()
+                ):
+                    self._finish_scan_counts()
                 return
             reading = self._device.read(
                 self._read_timeout_ms,
