@@ -862,25 +862,38 @@ class DaqWindow(QMainWindow):
     def _append_scan_trend(self, samples) -> None:
         if not samples:
             return
-        primary_channel = sorted(channel for channel, _ in samples)[0]
-        primary_reading = None
+        # 同一轮扫描可能混用温度、电压等功能，不能把这些读数放在
+        # 同一 Y 轴和同一统计里。趋势/统计选择通道数最多的功能组；
+        # 扫描表和 CSV 仍然保留全部通道。
+        groups: dict[tuple[str, str], list] = {}
+        for channel, reading in samples:
+            key = (reading.function_label, reading.unit)
+            groups.setdefault(key, []).append((channel, reading))
+        focus = max(groups.values(), key=len)
+        primary_channel, primary_reading = focus[0]
         for channel, reading in samples:
             ring = self._channel_rings.setdefault(channel, RingBuffer())
-            batch = self._make_batch([reading])
-            ring.append_batch(batch)
-            self._single_stats.add_batch((reading,))
-            if channel == primary_channel:
-                primary_reading = reading
-        if primary_reading is None:
-            return
+            ring.append_batch(self._make_batch([reading]))
+        self._single_stats.add_batch(
+            tuple(reading for _, reading in focus)
+        )
         self.single_trend.set_function(primary_reading.function_label)
         self.single_trend.set_unit(primary_reading.unit)
         self.single_trend.set_measurement_state("acquiring")
         self.single_trend.notify_data(self._make_batch([primary_reading]))
+        focus_rings = {
+            channel: self._channel_rings[channel]
+            for channel, _ in focus
+        }
         self.single_trend.set_overlay_rings(
-            self._channel_rings, primary_channel
+            focus_rings, primary_channel
         )
         self.single_trend.set_stats(self._single_stats.snapshot())
+        self.single_trend.stats_scope_label.setText(
+            f"会话统计 · {primary_reading.function_label}"
+            if len(groups) > 1
+            else "会话统计"
+        )
 
     def _make_batch(self, readings: list[Reading]) -> Batch:
         first = readings[0]
