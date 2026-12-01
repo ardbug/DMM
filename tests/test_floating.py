@@ -33,5 +33,5 @@ def test_full_text_has_fixed_width() -> None:
     assert len(text) == 13
     assert floating_text("", "", "VDC", "5½") == "-"
     assert floating_text("OPEN", "", "导通", "5½") == "OPEN"
-    assert floating_text("7.02760", "V", "VDC", "6½") == " 7.027600 VDC"
+    assert floating_text("7.02760", "V", "VDC", "6½") == " 7.02760  VDC"
     assert floating_text("7.02760", "V", "VDC", "5½") == " 7.02760  VDC"

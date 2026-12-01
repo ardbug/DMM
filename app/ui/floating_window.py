@@ -88,9 +88,9 @@ def floating_value(text: str, digits: str) -> tuple[str, str]:
         body += "."
     integer, fraction = body.split(".", 1)
     digits_count = len(integer) + len(fraction)
-    if digits_count < target_digits:
-        fraction += "0" * (target_digits - digits_count)
-    elif digits_count > target_digits:
+    # 不补尾随零：悬浮窗应与主读数保持相同的小数位。
+    # 只有主读数超过当前位数时才截断。
+    if digits_count > target_digits:
         remove = digits_count - target_digits
         while remove > 0 and fraction:
             fraction = fraction[:-1]
