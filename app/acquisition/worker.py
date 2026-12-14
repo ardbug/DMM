@@ -394,16 +394,18 @@ class AcqWorker(QThread):
         self._dmm.set_sample_count(count)
         self._sample_count = count
 
-    def _read_timeout_ms(self) -> int:
+    def _read_timeout_ms(self, count: int = 1) -> int:
         config = self._acquisition
         if config is None:
             return 5000
-        # NPLC 100 本身约 2 s/次；2W/4W 自动量程在开路时可能连续换挡，
-        # 5 s 固定超时会把正常测量误判成通信故障。
-        expected_ms = int(max(0.02, config.nplc) * 20 * 10) + 3000
+        # 批量读取必须按样本数放大超时。NPLC 100 单个样本约 2 s，
+        # 25 个样本需要约 50 s；固定 30 s 会读到一半就报条数不符。
+        samples = max(1, int(count))
+        per_sample_ms = max(50.0, config.nplc * 40.0 + 150.0)
+        expected_ms = int(per_sample_ms * samples) + 3000
         if config.range_mode == "auto":
             expected_ms += 3000
-        return max(5000, min(30000, expected_ms))
+        return max(5000, min(180000, expected_ms))
 
     def _clear_average(self) -> None:
         self._average_buffer = []
@@ -414,7 +416,7 @@ class AcqWorker(QThread):
         self.read_activity.emit(True)
         try:
             batch_read = self._dmm.read_batch(
-                count, timeout_ms=self._read_timeout_ms()
+                count, timeout_ms=self._read_timeout_ms(count)
             )
         finally:
             self.read_activity.emit(False)
@@ -521,7 +523,7 @@ class AcqWorker(QThread):
                 try:
                     samples.append(
                         self._dmm.single_read(
-                            timeout_ms=self._read_timeout_ms()
+                            timeout_ms=self._read_timeout_ms(1)
                         )
                     )
                 finally:
